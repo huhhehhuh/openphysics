@@ -11,6 +11,8 @@ type Props = {
   record: GalleryRecord | null
   onChanged: () => Promise<void>
   onDone: (recordId: string) => void
+  onCancel: () => void
+  onBusy?: (busy: boolean) => void
 }
 
 type Item = { key: string; file: File; status: 'ready' | 'uploading' | 'done' | 'error'; error?: string }
@@ -19,7 +21,7 @@ type Item = { key: string; file: File; status: 'ready' | 'uploading' | 'done' | 
 const PARALLEL = 2
 const STATUS_LABELS: Record<Item['status'], string> = { ready: '대기', uploading: '올리는 중...', done: '완료', error: '실패' }
 
-export default function GalleryForm({ team, record, onChanged, onDone }: Props) {
+export default function GalleryForm({ team, record, onChanged, onDone, onCancel, onBusy }: Props) {
   const [recordId, setRecordId] = useState(record?.id ?? null)
   const [title, setTitle] = useState(record?.title ?? '')
   const [description, setDescription] = useState(record?.description ?? '')
@@ -38,13 +40,15 @@ export default function GalleryForm({ team, record, onChanged, onDone }: Props) 
 
   useEffect(() => {
     mounted.current = true
-    window.scrollTo({ top: 0 })
+    if (record) window.scrollTo({ top: 0 })
     return () => { mounted.current = false }
   }, [])
 
   useEffect(() => {
     if (!team) fetchGalleryTeams().then(setTeams).catch((cause) => setError(galleryError(cause)))
   }, [team])
+
+  useEffect(() => { onBusy?.(busy) }, [busy, onBusy])
 
   // 올리는 중에 탭을 닫으려 하면 브라우저가 한 번 물어봅니다.
   useEffect(() => {
@@ -149,16 +153,12 @@ export default function GalleryForm({ team, record, onChanged, onDone }: Props) 
   const hasFailed = items.some((item) => item.status === 'error')
 
   return (
-    <section className="gallery-screen gallery-form-screen">
-      <header className="archive-head">
-        <h1>{record ? '기록 수정' : '기록 올리기'}</h1>
-        <p>한 실험의 사진과 영상을 함께 올려 주세요. 로그인한 모든 팀과 선생님이 볼 수 있어요.</p>
-      </header>
-
+    <section className={record ? 'gallery-screen gallery-form-screen' : undefined}>
+      {record && <header className="library-head"><h1>기록 수정</h1></header>}
       <form className="archive-form" onSubmit={submit} noValidate>
         <label>
           실험 제목
-          <input maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 진자의 주기 측정" disabled={busy} />
+          <input maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy} />
         </label>
         <div className="archive-form-row">
           <label>
@@ -173,15 +173,15 @@ export default function GalleryForm({ team, record, onChanged, onDone }: Props) 
         </div>
         <label>
           설명 (선택)
-          <textarea rows={3} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="어떤 실험이었는지 적어 주세요." disabled={busy} />
+          <textarea rows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} disabled={busy} />
         </label>
 
         <section className="gallery-form-section" aria-labelledby="gallery-form-photos">
           <h2 id="gallery-form-photos">사진</h2>
           {record && record.photos.length > 0 && <SavedPhotos photos={record.photos} disabled={busy} onChanged={onChanged} />}
-          <label className={`gallery-drop ${dragging ? 'is-over' : ''}`} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={drop}>
+          <label className={`file-drop ${dragging ? 'is-over' : ''}`} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={drop}>
             <strong>{record ? '사진 추가하기' : '사진 고르기'}</strong>
-            <span>여러 장을 한 번에 고르거나 여기로 끌어다 놓으세요. 용량은 자동으로 줄여요.</span>
+            <span>여러 장을 한 번에 고르거나 끌어다 놓으세요</span>
             <input type="file" multiple accept="image/*" disabled={busy} onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
           </label>
         {items.length > 0 && (
@@ -203,7 +203,7 @@ export default function GalleryForm({ team, record, onChanged, onDone }: Props) 
 
         <section className="gallery-form-section" aria-labelledby="gallery-form-videos">
           <h2 id="gallery-form-videos">영상</h2>
-          <p>유튜브에 <b>일부 공개</b>로 올린 뒤 링크를 붙여넣어 주세요. 아래 순서대로 이어서 재생돼요. 비공개 영상은 재생되지 않아요.</p>
+          <p>유튜브에 <b>일부 공개</b>로 올린 영상의 링크를 넣어 주세요.</p>
           {videos.length > 0 && (
             <ol className="gallery-video-list">
               {videos.map((video, index) => (
@@ -219,7 +219,7 @@ export default function GalleryForm({ team, record, onChanged, onDone }: Props) 
           )}
           <label>
             유튜브 링크
-            <textarea rows={3} value={links} onChange={(e) => setLinks(e.target.value)} placeholder={'https://youtu.be/...\n여러 개면 한 줄에 하나씩'} disabled={busy} />
+            <textarea rows={2} value={links} onChange={(e) => setLinks(e.target.value)} placeholder={'https://youtu.be/...\n여러 개면 한 줄에 하나씩'} disabled={busy} />
           </label>
           {linkError && <p className="team-inline-error" role="alert">{linkError}</p>}
           <button type="button" className="outline-button" disabled={busy || !links.trim()} onClick={() => addLinks()}>링크 추가</button>
@@ -227,9 +227,9 @@ export default function GalleryForm({ team, record, onChanged, onDone }: Props) 
 
         {error && <p className="team-inline-error" role="alert">{error}</p>}
         <div className="archive-actions">
-          <button type="button" className="outline-button" onClick={() => window.history.back()} disabled={busy}>취소</button>
+          <button type="button" className="library-text-button" onClick={onCancel} disabled={busy && record !== null}>{record ? '취소' : '접기'}</button>
           <button type="submit" className="primary-button" disabled={busy}>
-            {busy ? '올리는 중...' : hasFailed && recordId ? '실패한 사진 다시 올리기' : record ? '저장하기' : '갤러리에 올리기'} <span>→</span>
+            {busy ? '올리는 중...' : hasFailed && recordId ? '실패한 사진 다시 올리기' : record ? '저장하기' : '올리기'}
           </button>
         </div>
       </form>

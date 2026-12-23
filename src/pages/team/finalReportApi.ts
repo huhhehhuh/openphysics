@@ -121,3 +121,21 @@ export async function openFinalReportPdf(report: FinalReport): Promise<void> {
   if (error || !data?.signedUrl) throw error ?? new Error('PDF를 열지 못했어요.')
   window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
 }
+
+// ---------- 추천 ----------
+
+export type Recommendation = { total: number; mine: boolean }
+
+/** 보고서별 추천 수. 추천용 DB 설정(docs/sql/final_report_recommendations.sql)이 없으면 null 이고, 화면은 추천 없이 동작합니다. */
+export async function fetchRecommendations(): Promise<Record<string, Recommendation> | null> {
+  const { data, error } = await db().rpc('final_report_recommendation_counts')
+  if (error) return null
+  return Object.fromEntries((data as (Recommendation & { report_id: string })[]).map((row) => [row.report_id, { total: row.total, mine: row.mine }]))
+}
+
+export async function setRecommended(reportId: string, recommended: boolean): Promise<void> {
+  const table = db().from('final_report_recommendations')
+  const { error } = recommended ? await table.insert({ report_id: reportId }) : await table.delete().eq('report_id', reportId)
+  // 다른 기기에서 이미 추천했다면 원하던 상태이므로 오류로 보지 않습니다.
+  if (error && error.code !== '23505') throw error
+}

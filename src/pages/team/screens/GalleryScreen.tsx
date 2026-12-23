@@ -22,7 +22,11 @@ export default function GalleryScreen({ team }: Props) {
   const [kind, setKind] = useState<KindFilter>('all')
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
-  const [form, setForm] = useState<'new' | 'edit' | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  // 올리고 나면 값을 바꿔서 입력 칸을 비웁니다.
+  const [formKey, setFormKey] = useState(0)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -47,30 +51,21 @@ export default function GalleryScreen({ team }: Props) {
   useEffect(() => {
     const onPop = (event: PopStateEvent) => {
       setOpenId(event.state?.galleryRecordId ?? null)
-      setForm(event.state?.galleryForm ?? null)
+      setEditing(event.state?.galleryForm === 'edit')
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  function openRecord(record: GalleryRecord) {
-    window.history.pushState({ ...window.history.state, galleryRecordId: record.id }, '')
-    setOpenId(record.id)
-    window.scrollTo({ top: 0 })
-  }
-
-  function openForm(next: 'new' | 'edit') {
-    window.history.pushState({ ...window.history.state, galleryForm: next }, '')
-    setForm(next)
-  }
-
-  function finishForm(recordId: string) {
-    if (form === 'edit') { window.history.back(); return }
-    // 새 기록은 뒤로가기를 눌렀을 때 입력 화면이 아니라 목록으로 돌아가도록 현재 기록을 바꿔치기합니다.
-    window.history.replaceState({ ...window.history.state, galleryForm: undefined, galleryRecordId: recordId }, '')
-    setForm(null)
+  function openRecord(recordId: string) {
+    window.history.pushState({ ...window.history.state, galleryRecordId: recordId }, '')
     setOpenId(recordId)
     window.scrollTo({ top: 0 })
+  }
+
+  function openEdit() {
+    window.history.pushState({ ...window.history.state, galleryForm: 'edit' }, '')
+    setEditing(true)
   }
 
   const years = useMemo(() => [...new Set(records.map((r) => r.year))].sort((a, b) => b - a), [records])
@@ -85,20 +80,23 @@ export default function GalleryScreen({ team }: Props) {
   }, [records, year, kind, query])
 
   const opened = records.find((r) => r.id === openId)
-  if (form === 'new') return <GalleryForm key="new" team={team} record={null} onChanged={load} onDone={finishForm} />
-  if (form === 'edit' && opened) return <GalleryForm key={opened.id} team={team} record={opened} onChanged={load} onDone={finishForm} />
+  if (opened && editing) return <GalleryForm key={opened.id} team={team} record={opened} onChanged={load} onCancel={() => window.history.back()} onDone={() => window.history.back()} />
   if (opened) {
     const canEdit = team === null || opened.teamId === team.id
-    return <GalleryDetail key={opened.id} record={opened} canEdit={canEdit} onEdit={() => openForm('edit')} onDeleted={() => { setRecords((current) => current.filter((r) => r.id !== opened.id)); window.history.back() }} />
+    return <GalleryDetail key={opened.id} record={opened} canEdit={canEdit} onEdit={openEdit} onDeleted={() => { setRecords((current) => current.filter((r) => r.id !== opened.id)); window.history.back() }} />
   }
 
   return (
     <section className="gallery-screen">
-      <header className="archive-head">
+      <header className="library-head">
         <h1>갤러리</h1>
-        <p>학생들이 실험하며 남긴 사진과 영상이에요.</p>
-        <button type="button" className="primary-button gallery-add" onClick={() => openForm('new')}>+ 사진·영상 올리기</button>
+        <button type="button" className="library-toggle" aria-expanded={adding} aria-controls="gallery-upload" onClick={() => setAdding(!adding)}>{adding ? '접기' : '사진·영상 올리기'}</button>
       </header>
+
+      {/* 접어도 입력하던 내용과 올리던 사진이 유지되도록 숨기기만 합니다. */}
+      <div id="gallery-upload" className="library-panel" hidden={!adding}>
+        <GalleryForm key={formKey} team={team} record={null} onChanged={load} onBusy={setUploading} onCancel={() => setAdding(false)} onDone={(id) => { setAdding(false); setFormKey((k) => k + 1); openRecord(id) }} />
+      </div>
 
       {loading ? (
         <div className="team-state" aria-busy="true"><span className="team-spinner" />갤러리를 불러오는 중이에요...</div>
@@ -109,22 +107,24 @@ export default function GalleryScreen({ team }: Props) {
           <button type="button" className="outline-button" onClick={() => void load()}>다시 시도</button>
         </div>
       ) : records.length === 0 ? (
-        <div className="team-state"><strong>아직 올라온 기록이 없어요.</strong><span>첫 번째 사진을 올려 보세요.</span></div>
+        <div className="team-state"><strong>아직 올라온 기록이 없어요.</strong></div>
       ) : (
         <>
-          <div className="gallery-filters">
-            <div className="gallery-chips" role="group" aria-label="연도">
-              <button type="button" aria-pressed={year === null} onClick={() => setYear(null)}>모든 연도</button>
-              {years.map((y) => <button key={y} type="button" aria-pressed={year === y} onClick={() => setYear(y)}>{y}</button>)}
-            </div>
-            <div className="gallery-chips" role="group" aria-label="종류">
+          <div className="library-toolbar">
+            <input type="search" aria-label="갤러리 검색" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="실험, 팀 검색" />
+            {years.length > 1 && (
+              <select aria-label="연도" value={year ?? ''} onChange={(e) => setYear(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">모든 연도</option>
+                {years.map((y) => <option key={y} value={y}>{y}년</option>)}
+              </select>
+            )}
+            <div className="library-tabs" role="group" aria-label="종류">
               {(Object.keys(KIND_LABELS) as KindFilter[]).map((k) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>{KIND_LABELS[k]}</button>)}
             </div>
-            <input id="gallery-search" type="search" aria-label="갤러리 검색" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="실험, 팀 이름으로 찾기" />
           </div>
 
           {filtered.length === 0 ? (
-            <div className="team-state"><strong>조건에 맞는 기록이 없어요.</strong><span>연도나 종류를 바꾸거나 다른 단어로 찾아보세요.</span></div>
+            <div className="team-state"><strong>조건에 맞는 기록이 없어요.</strong></div>
           ) : (
             (['photo', 'video'] as const).map((section) => {
               if (kind !== 'all' && kind !== section) return null
@@ -136,12 +136,11 @@ export default function GalleryScreen({ team }: Props) {
                   <ul className="gallery-grid">
                     {list.map((record) => (
                       <li key={record.id}>
-                        <button type="button" onClick={() => openRecord(record)}>
+                        <button type="button" onClick={() => { if (!uploading || window.confirm('사진을 올리는 중이에요. 지금 이동하면 남은 사진은 올라가지 않아요. 이동할까요?')) openRecord(record.id) }}>
                           {section === 'video' ? <VideoThumb video={record.videos[0]} /> : <PhotoThumb photo={record.photos[0]} urls={covers} />}
                           <span className="gallery-card-text">
-                            <small>{record.year} · {record.teamName}</small>
                             <strong>{record.title}</strong>
-                            <small>{KIND_LABELS[section]} {countOf(record, section)}</small>
+                            <small>{record.teamName} · {record.year} · {countOf(record, section)}{section === 'photo' ? '장' : '개'}</small>
                           </span>
                         </button>
                       </li>
@@ -192,8 +191,8 @@ function GalleryDetail({ record, canEdit, onEdit, onDeleted }: DetailProps) {
         {record.description && <p>{record.description}</p>}
         {canEdit && (
           <div className="gallery-owner-actions">
-            <button type="button" className="outline-button" disabled={deleting} onClick={onEdit}>수정·추가</button>
-            <button type="button" className="danger-button" disabled={deleting} onClick={() => void remove()}>{deleting ? '삭제하는 중...' : '기록 삭제'}</button>
+            <button type="button" className="library-text-button" disabled={deleting} onClick={onEdit}>수정·추가</button>
+            <button type="button" className="library-text-button is-danger" disabled={deleting} onClick={() => void remove()}>{deleting ? '삭제하는 중...' : '기록 삭제'}</button>
           </div>
         )}
       </header>
@@ -269,7 +268,6 @@ function VideoSection({ title, videos }: { title: string; videos: GalleryVideo[]
       <iframe key={start} className="gallery-player" src={youtubeEmbed(videos, start)} title={`${title} 영상`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
       {videos.length > 1 && (
         <>
-          <p className="team-inline-note">영상이 끝나면 다음 영상이 이어서 재생돼요. 아래에서 시작할 영상을 고를 수 있어요.</p>
           <div className="gallery-strip" role="group" aria-label="시작할 영상 고르기">
             {videos.map((video, i) => <button key={video.youtubeId} type="button" aria-label={`${i + 1}번 영상부터 보기`} aria-pressed={i === start} onClick={() => setStart(i)}><VideoThumb video={video} /></button>)}
           </div>
