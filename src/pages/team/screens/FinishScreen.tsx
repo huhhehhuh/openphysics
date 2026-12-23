@@ -12,13 +12,14 @@ type Props = {
   day: OpDay
   attendance: Attendance
   taskProgress: TaskProgress
+  tasksAvailable: boolean
   onFinished: (attendance: Attendance) => void
   onCancel: () => void
 }
 
 const REASON_PRESETS = ['오늘 탐구 활동 완료', '정규 일정 종료', '개인 사정으로 조기 종료']
 
-export default function FinishScreen({ day, attendance, taskProgress, onFinished, onCancel }: Props) {
+export default function FinishScreen({ day, attendance, taskProgress, tasksAvailable, onFinished, onCancel }: Props) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -63,10 +64,10 @@ export default function FinishScreen({ day, attendance, taskProgress, onFinished
           {REASON_PRESETS.map((preset) => <button key={preset} type="button" onClick={() => setReason(preset)} disabled={busy}>{preset}</button>)}
         </div>
 
-        <div className="team-finish-row">
+        {tasksAvailable && <div className="team-finish-row">
           <span>현재 과제 수행도</span>
           <strong className="team-count">{taskProgress ? `${taskProgress.done}/${taskProgress.total}` : '…'}</strong>
-        </div>
+        </div>}
         {taskProgress && remaining > 0 && <p className="team-inline-note">아직 완료하지 않은 과제가 {remaining}개 있어요. 그래도 종료할 수 있어요.</p>}
       <p className="team-inline-note">제출하면 이번 탐구 출석이 종료되고, 다시 시작할 수 없어요.</p>
       </div>

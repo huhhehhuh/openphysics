@@ -4,7 +4,7 @@ import CalendarScreen from './team/screens/CalendarScreen'
 import FinishScreen from './team/screens/FinishScreen'
 import SessionScreen, { type TaskProgress } from './team/screens/SessionScreen'
 import TasksScreen from './team/screens/TasksScreen'
-import { startAutonomousAttendance, type Attendance, type OpDay as TeamOpDay } from './team/teamApi'
+import { fetchCompletedTaskIds, fetchTasks, startAutonomousAttendance, type Attendance, type OpDay as TeamOpDay } from './team/teamApi'
 import './team/team.css'
 import type { Profile } from '../types'
 
@@ -130,6 +130,34 @@ export default function TeamHome({ profile, onSignOut, onRequestPasswordReset }:
   const currentJournal = journals.find((journal) => journal.journal_date === koreaDate()) ?? null
   const todayJournal = journals.find((journal) => journal.journal_date === koreaDate()) ?? null
 
+  const progressAttendanceId = selectedAttendance?.id
+  const progressDayId = selectedAttendance && selectedAttendance.ended_at === null ? selectedAttendance.op_day_id : null
+  const showsTaskProgress = mode === 'session' || mode === 'finish'
+
+  // 출석이 바뀌면 이전 출석의 과제 수행도를 비웁니다.
+  useEffect(() => { setTaskProgress(null) }, [progressAttendanceId])
+
+  // 과제 화면을 열지 않아도, 다른 기기에서 체크했어도 맞는 수행도가 보이도록 화면에 들어올 때마다 조회합니다.
+  useEffect(() => {
+    if (!teamId || !progressDayId || !showsTaskProgress) return
+    let cancelled = false
+    fetchTasks(progressDayId)
+      .then(async (tasks) => {
+        const completed = await fetchCompletedTaskIds(teamId, tasks.map((task) => task.id))
+        if (!cancelled) setTaskProgress({ done: completed.size, total: tasks.length })
+      })
+      .catch(() => { if (!cancelled) setError('과제 수행도를 불러오지 못했어요.') })
+    return () => { cancelled = true }
+  }, [mode, progressAttendanceId, progressDayId, showsTaskProgress, teamId])
+
+  function openJournalForDay(opDayId: string) {
+    const day = opDays.find((item) => item.id === opDayId)
+    const journal = journals.find((item) => item.op_day_id === opDayId || item.journal_date === day?.date)
+    // 지난 일지는 제출 화면(오늘 전용)이 아니라 해당 날짜의 PDF를 엽니다.
+    if (journal && journal.journal_date !== koreaDate()) { setError(''); void openJournalPdf(journal); return }
+    openJournal()
+  }
+
   function openJournal() {
     setError('')
     setJournalDate(koreaDate())
@@ -203,13 +231,13 @@ export default function TeamHome({ profile, onSignOut, onRequestPasswordReset }:
     if (target) selectAttendance(target)
   }
 
-  if (mode === 'calendar') return <main className="app-shell team-shell"><header className="topbar"><strong>Open Physics</strong><button onClick={() => window.history.back()} type="button">← 이전으로</button></header><CalendarScreen opDays={opDays} today={koreaDate()} attendances={attendances} journals={journals} onOpenSession={openAttendanceForDay} onOpenJournal={() => openJournal()} /></main>
+  if (mode === 'calendar') return <main className="app-shell team-shell"><header className="topbar"><strong>Open Physics</strong><button onClick={() => window.history.back()} type="button">← 이전으로</button></header>{error && <p className="error" role="alert">{error}</p>}<CalendarScreen opDays={opDays} today={koreaDate()} attendances={attendances} journals={journals} onOpenSession={openAttendanceForDay} onOpenJournal={openJournalForDay} /></main>
 
   if (mode === 'tasks' && selectedAttendance && selectedAttendance.ended_at === null && selectedDay && selectedAttendance.op_day_id === selectedDay.id) return <main className="app-shell team-shell"><header className="topbar"><strong>Open Physics</strong><button onClick={() => window.history.back()} type="button">← 이전으로</button></header><TasksScreen teamId={teamId!} day={selectedDay} onProgress={(done, total) => setTaskProgress({ done, total })} /></main>
 
   if ((mode === 'session' || mode === 'finish') && selectedAttendance && shownSessionDay) {
     const tasksAvailable = selectedAttendance.ended_at === null && selectedAttendance.op_day_id !== null
-    return <main className="app-shell team-shell"><header className="topbar"><strong>Open Physics</strong><button onClick={() => window.history.back()} type="button">← 이전으로</button></header>{mode === 'session' ? <SessionScreen day={shownSessionDay} attendance={selectedAttendance} taskProgress={tasksAvailable ? taskProgress : null} tasksAvailable={tasksAvailable} onOpenTasks={() => { if (tasksAvailable) { setSelectedDayId(selectedAttendance.op_day_id!); setMode('tasks') } }} onWriteJournal={() => openJournal()} onOpenJournalList={() => setMode('home')} onFinish={() => setMode('finish')} /> : <FinishScreen day={shownSessionDay} attendance={selectedAttendance} taskProgress={tasksAvailable ? taskProgress : null} onFinished={handleFinished} onCancel={() => setMode('session')} />}</main>
+    return <main className="app-shell team-shell"><header className="topbar"><strong>Open Physics</strong><button onClick={() => window.history.back()} type="button">← 이전으로</button></header>{mode === 'session' ? <SessionScreen day={shownSessionDay} attendance={selectedAttendance} taskProgress={tasksAvailable ? taskProgress : null} tasksAvailable={tasksAvailable} onOpenTasks={() => { if (tasksAvailable) { setSelectedDayId(selectedAttendance.op_day_id!); setMode('tasks') } }} onWriteJournal={() => openJournal()} onOpenJournalList={() => setMode('home')} onFinish={() => setMode('finish')} /> : <FinishScreen day={shownSessionDay} attendance={selectedAttendance} taskProgress={tasksAvailable ? taskProgress : null} tasksAvailable={tasksAvailable} onFinished={handleFinished} onCancel={() => setMode('session')} />}</main>
   }
 
   if (mode === 'journal') return <main className="app-shell journal-shell"><header className="topbar"><strong>Open Physics</strong><button onClick={() => window.history.back()} type="button">← 이전으로</button></header><section className="journal-editor pdf-journal-editor"><div className="journal-editor-intro"><p className="eyebrow">PDF EXPERIMENT JOURNAL</p><h1>오늘의 실험일지 PDF 제출</h1><p>실험일지는 오늘 날짜에 한 개만 제출할 수 있어요. 오늘 다시 올리면 기존 파일이 새 파일로 교체됩니다.</p><p><b>제출 형식은 PDF만 가능합니다.</b> HWP, Word, 이미지 등 다른 파일은 제출할 수 없어요. 파일 크기는 15MB 이하로 준비해 주세요.</p></div>{error && <p className="error">{error}</p>}<section className="pdf-upload-card"><strong>{displayDate(koreaDate())}</strong>{currentJournal?.file_name ? <><p>현재 제출본: <b>{currentJournal.file_name}</b></p><p className="journal-submitter-confirmation">{submitterLabel(currentJournal)}</p></> : <p>아직 오늘 제출한 PDF가 없어요.</p>}{currentJournal?.file_path && <button className="outline-button" onClick={() => void openJournalPdf(currentJournal)} type="button">현재 PDF 열기</button>}<div className="journal-submitter-fields"><label>제출자 학번<input autoComplete="off" onChange={(event) => setSubmitterStudentNumber(event.target.value)} placeholder="예: 10101" value={submitterStudentNumber} /></label><label>제출자 이름<input autoComplete="name" onChange={(event) => setSubmitterName(event.target.value)} placeholder="예: 홍길동" value={submitterName} /></label></div><label className="pdf-file-input">새 PDF 선택 (PDF만 가능)<input accept="application/pdf,.pdf" onChange={(event: ChangeEvent<HTMLInputElement>) => setSelectedFile(event.target.files?.[0] ?? null)} type="file" />{selectedFile && <span>{selectedFile.name} · {(selectedFile.size / 1024 / 1024).toFixed(1)}MB</span>}</label></section><div className="journal-actions">{currentJournal && <button className="danger-button" disabled={saving} onClick={() => void deleteJournal()} type="button">일지 삭제</button>}<button className="outline-button" onClick={() => setMode('home')} type="button">나중에 제출하기</button><button className="primary-button" disabled={saving || !selectedFile || !submitterStudentNumber.trim() || !submitterName.trim()} onClick={() => void uploadJournal()} type="button">{saving ? '업로드 중...' : currentJournal ? '새 PDF로 교체 제출' : '오늘 PDF 제출하기'}</button></div></section></main>
