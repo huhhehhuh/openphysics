@@ -1,6 +1,7 @@
 // 최종보고서 아카이브 화면
 // 위: 우리 팀의 올해 최종보고서 올리기·교체·삭제
 // 아래: 모든 팀의 최종보고서를 연도별로 모아 보기·검색·열기
+// 교사 화면에서는 team 없이 사용합니다: 올리기 카드 대신 모든 보고서에 삭제 버튼이 나옵니다.
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
   checkPdf, currentReportYear, deleteFinalReport, fetchFinalReports, finalReportError, FINAL_REPORT_MAX_MB,
@@ -8,14 +9,16 @@ import {
 } from '../finalReportApi'
 import { formatDateTime } from '../time'
 
-type Props = { teamId: string; teamName: string }
+type Props = { team: { id: string; name: string } | null }
 
-export default function ArchiveScreen({ teamId, teamName }: Props) {
+export default function ArchiveScreen({ team }: Props) {
+  const teamId = team?.id
   const [reports, setReports] = useState<FinalReport[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [query, setQuery] = useState('')
   const [openError, setOpenError] = useState('')
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   // 저장·삭제 완료 안내는 카드가 새로 그려져도 남도록 여기서 보관합니다.
   const [notice, setNotice] = useState('')
 
@@ -45,6 +48,21 @@ export default function ArchiveScreen({ teamId, teamName }: Props) {
     }
   }
 
+  // 교사 전용: 권한은 DB의 RLS가 최종 확인합니다.
+  async function removeAsTeacher(report: FinalReport) {
+    if (!window.confirm(`${report.team_name} 팀의 '${report.title}' 보고서와 PDF 파일을 삭제할까요?\n\n삭제하면 복구할 수 없습니다.`)) return
+    setOpenError('')
+    setDeletingId(report.id)
+    try {
+      await deleteFinalReport(report)
+      setReports((current) => current.filter((item) => item.id !== report.id))
+    } catch (err) {
+      setOpenError(finalReportError(err))
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   // 검색: 제목·요약·팀 이름·제출자 이름에서 찾습니다.
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -62,7 +80,7 @@ export default function ArchiveScreen({ teamId, teamName }: Props) {
     <section className="archive-screen">
       <header className="archive-head">
         <h1>최종보고서 아카이브</h1>
-        <p>탐구를 마친 뒤 팀의 최종보고서를 PDF로 올려 주세요. 올린 보고서는 모든 팀과 선생님이 볼 수 있어요.</p>
+        <p>{team ? '탐구를 마친 뒤 팀의 최종보고서를 PDF로 올려 주세요. 올린 보고서는 모든 팀과 선생님이 볼 수 있어요.' : '모든 팀이 올린 최종보고서를 연도별로 보고, 필요하면 삭제할 수 있어요.'}</p>
       </header>
 
       {loading ? (
@@ -75,7 +93,7 @@ export default function ArchiveScreen({ teamId, teamName }: Props) {
         </div>
       ) : (
         <>
-          <MyReportCard key={mine?.id ?? 'new'} teamId={teamId} teamName={teamName} year={year} report={mine} notice={notice} setNotice={setNotice} onChanged={load} onOpen={open} />
+          {team && <MyReportCard key={mine?.id ?? 'new'} teamId={team.id} teamName={team.name} year={year} report={mine} notice={notice} setNotice={setNotice} onChanged={load} onOpen={open} />}
 
           <section className="archive-list" aria-labelledby="archive-list-title">
             <div className="archive-list-head">
@@ -88,7 +106,7 @@ export default function ArchiveScreen({ teamId, teamName }: Props) {
             {openError && <p className="team-inline-error" role="alert">{openError}</p>}
 
             {reports.length === 0 ? (
-              <div className="team-state"><strong>아직 올라온 최종보고서가 없어요.</strong><span>첫 번째 보고서를 올려 보세요.</span></div>
+              <div className="team-state"><strong>아직 올라온 최종보고서가 없어요.</strong><span>{team ? '첫 번째 보고서를 올려 보세요.' : '팀이 보고서를 올리면 여기에 나타나요.'}</span></div>
             ) : filtered.length === 0 ? (
               <div className="team-state"><strong>‘{query.trim()}’에 맞는 보고서가 없어요.</strong><span>다른 단어로 찾아보세요.</span></div>
             ) : (
@@ -104,7 +122,10 @@ export default function ArchiveScreen({ teamId, teamName }: Props) {
                           {r.summary && <p>{r.summary}</p>}
                           <small>제출자 {r.submitter_student_number} {r.submitter_name} · {formatDateTime(r.updated_at)}</small>
                         </div>
-                        <button type="button" className="outline-button" onClick={() => void open(r)}>PDF 열기</button>
+                        <div className="archive-item-actions">
+                          <button type="button" className="outline-button" onClick={() => void open(r)}>PDF 열기</button>
+                          {!team && <button type="button" className="danger-button" disabled={deletingId !== null} onClick={() => void removeAsTeacher(r)}>{deletingId === r.id ? '삭제하는 중...' : '삭제'}</button>}
+                        </div>
                       </li>
                     ))}
                   </ul>

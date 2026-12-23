@@ -1,6 +1,9 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import type { Profile } from '../types'
+import ArchiveScreen from './team/screens/ArchiveScreen'
+import GalleryScreen from './team/screens/GalleryScreen'
+import './team/team.css'
 
 type TeacherHomeProps = { profile: Profile; onSignOut: () => void; onRequestPasswordReset: () => Promise<void> }
 type OpDay = { id: string; date: string; title: string }
@@ -10,7 +13,7 @@ type Feedback = { id: string; content: string; created_at: string }
 type Team = { id: string; name: string }
 type Task = { id: string; op_day_id: string; title: string; sort_order: number }
 type TaskCompletion = { team_id: string; task_id: string; completed_at: string }
-type View = 'overview' | 'schedule' | 'attendance' | 'journals'
+type View = 'overview' | 'schedule' | 'attendance' | 'journals' | 'archive' | 'gallery'
 type JournalListMode = 'recent' | 'team'
 
 const dateFormatter = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' })
@@ -63,6 +66,8 @@ export default function TeacherHome({ profile, onSignOut, onRequestPasswordReset
   const [journalFileUrl, setJournalFileUrl] = useState('')
   const journalsRef = useRef<Journal[]>([])
   const historyPop = useRef(false)
+  const viewRef = useRef<View>('overview')
+  viewRef.current = view
   const historyInitialized = useRef(false)
 
   async function loadDashboard() {
@@ -100,6 +105,8 @@ export default function TeacherHome({ profile, onSignOut, onRequestPasswordReset
     function handleHistoryChange(event: PopStateEvent) {
       const screen = event.state?.openPhysicsScreen
       if (!screen || typeof screen !== 'string' || !screen.startsWith('teacher-')) return
+      // 갤러리 안에서의 뒤로가기(상세 → 목록)는 GalleryScreen 이 처리합니다.
+      if (screen === 'teacher-gallery' && viewRef.current === 'gallery') return
       historyPop.current = true
       if (screen === 'teacher-journal-detail') {
         setView('journals')
@@ -121,7 +128,7 @@ export default function TeacherHome({ profile, onSignOut, onRequestPasswordReset
       return
     }
     const screen = selectedJournal ? 'teacher-journal-detail' : `teacher-${view}`
-    const state = { ...window.history.state, openPhysicsScreen: screen, ...(selectedJournal ? { journalId: selectedJournal.id } : {}) }
+    const state = { ...window.history.state, openPhysicsScreen: screen, galleryRecordId: undefined, galleryForm: undefined, ...(selectedJournal ? { journalId: selectedJournal.id } : {}) }
     if (window.history.state?.openPhysicsScreen === screen && window.history.state?.journalId === selectedJournal?.id) return
     window.history.pushState(state, '', window.location.href)
   }, [selectedJournal, view])
@@ -244,6 +251,7 @@ export default function TeacherHome({ profile, onSignOut, onRequestPasswordReset
   const navigation: Array<{ id: View; label: string }> = [
     { id: 'overview', label: '대시보드' }, { id: 'schedule', label: 'OP 일정' },
     { id: 'attendance', label: '출결 현황' }, { id: 'journals', label: '실험일지' },
+    { id: 'archive', label: '최종보고서' }, { id: 'gallery', label: '갤러리' },
   ]
 
   const titleFor = (opDayId: string | null) => opDayId ? opDays.find((day) => day.id === opDayId)?.title ?? 'OP DAY' : '자율 탐구'
@@ -286,7 +294,7 @@ export default function TeacherHome({ profile, onSignOut, onRequestPasswordReset
       </aside>
       <section className="teacher-content">
         {error && <div className="teacher-notice" role="alert">{error}<button onClick={() => void loadDashboard()} type="button">다시 불러오기</button></div>}
-        {view !== 'overview' && !selectedJournal && <button className="back-button" onClick={() => setView('overview')} type="button">← 이전으로</button>}
+        {view !== 'overview' && !selectedJournal && <button className="back-button" onClick={() => view === 'gallery' ? window.history.back() : setView('overview')} type="button">← 이전으로</button>}
         {view === 'overview' && <>
           <section className="teacher-heading"><p className="eyebrow">TEACHER DASHBOARD · 2026</p><h1>좋은 아침이에요,<br /><em>{profile.display_name}</em> 선생님.</h1><p>오늘의 Open Physics를 한눈에 확인하세요.</p></section>
           <section className="teacher-metrics" aria-label="오늘의 현황">
@@ -312,6 +320,8 @@ export default function TeacherHome({ profile, onSignOut, onRequestPasswordReset
           <div className="management-list">{opDays.length === 0 ? <p className="empty-copy">등록된 OP 일정이 없어요.</p> : opDays.map((day) => { const dayTasks = tasks.filter((task) => task.op_day_id === day.id); return <article className="schedule-management-row" key={day.id}><span>{formatDate(day.date)}</span><div><strong>{day.title}</strong><small>{relativeDay(day.date)}</small>{dayTasks.length > 0 && <ul className="task-preview-list">{dayTasks.map((task) => <li key={task.id}>{task.title}</li>)}</ul>}</div><div className="schedule-row-actions"><button className="schedule-edit-button" onClick={() => openScheduleEditor(day)} type="button">수정</button><button className="schedule-delete-button" disabled={saving} onClick={() => void deleteSchedule(day)} type="button">삭제</button></div></article> })}</div>
         </section>}
         {view === 'attendance' && <section className="management-view"><div className="management-heading"><div><p className="eyebrow">ATTENDANCE LOG</p><h1>팀별 출결 현황</h1><p>출석 시작·종료 기록, 종료 사유와 과제 수행 현황을 확인할 수 있어요.</p></div></div><div className="management-list">{attendance.length === 0 ? <p className="empty-copy">아직 출석 기록이 없어요.</p> : attendance.map((item) => { const dayTasks = item.op_day_id ? tasks.filter((task) => task.op_day_id === item.op_day_id) : []; const completedTaskIds = completedTaskIdsByTeam.get(item.team_id) ?? new Set<string>(); const completedTaskCount = dayTasks.filter((task) => completedTaskIds.has(task.id)).length; return <article className="attendance-management-row" key={item.id}><header className="attendance-record-header"><strong>{teamNames.get(item.team_id) ?? '참여팀'}</strong><span className={item.ended_at ? 'attendance-status complete' : 'attendance-status active'}>{item.ended_at ? '출석 종료' : '진행 중'}</span></header><dl className="attendance-detail-grid"><div><dt>일정</dt><dd>{titleFor(item.op_day_id)}</dd></div><div><dt>출석 시작</dt><dd>{new Date(item.started_at).toLocaleString('ko-KR')}</dd></div><div><dt>출석 종료</dt><dd>{item.ended_at ? new Date(item.ended_at).toLocaleString('ko-KR') : '–'}</dd></div><div><dt>종료 사유</dt><dd>{item.end_reason || '–'}</dd></div></dl>{item.op_day_id ? <section className="attendance-task-status"><b>과제 현황 <em>{completedTaskCount}/{dayTasks.length}</em></b>{dayTasks.length === 0 ? <p>등록된 과제가 없어요.</p> : <ul>{dayTasks.map((task) => <li className={completedTaskIds.has(task.id) ? 'completed' : ''} key={task.id}>{completedTaskIds.has(task.id) ? '✓' : '○'} {task.title}</li>)}</ul>}</section> : <p className="attendance-task-empty">자율 탐구 출석은 과제 확인 대상이 아니에요.</p>}</article> })}</div></section>}
+        {view === 'archive' && <section className="management-view"><ArchiveScreen team={null} /></section>}
+        {view === 'gallery' && <section className="management-view"><GalleryScreen team={null} /></section>}
         {view === 'journals' && <section className="management-view">
           <div className="management-heading"><div><p className="eyebrow">EXPERIMENT JOURNALS</p><h1>실험일지 관리</h1><p>팀이 제출한 PDF를 읽고 피드백을 남길 수 있어요.</p></div></div>
           {selectedJournal ? <div className="journal-review"><div className="journal-review-bar"><button className="text-button" onClick={() => setSelectedJournal(null)} type="button">← 목록으로</button>{journalFileUrl && <a className="outline-button" href={journalFileUrl} rel="noreferrer" target="_blank">PDF 새 창에서 열기</a>}</div><p className="journal-submitter-detail">{submitterLabel(selectedJournal)}</p>{journalFileUrl ? <iframe className="journal-pdf-preview" src={journalFileUrl} title={`${teamNames.get(selectedJournal.team_id) ?? '참여팀'} PDF 실험일지`} /> : <p className="empty-copy">이 기록은 이전 양식으로 저장되어 PDF가 없거나, PDF 주소를 불러오지 못했어요.</p>}<section className="feedback-box"><p className="eyebrow">TEACHER FEEDBACK</p><h2>교사 피드백</h2>{feedback.length === 0 ? <p className="empty-copy">아직 남긴 피드백이 없어요.</p> : feedback.map((item) => <article key={item.id}><p>{item.content}</p><small>{new Date(item.created_at).toLocaleString('ko-KR')}</small></article>)}<form onSubmit={saveFeedback}><label>새 피드백<textarea value={feedbackText} onChange={(event) => setFeedbackText(event.target.value)} placeholder="다음 실험을 위한 구체적인 피드백을 작성해 주세요." rows={4} /></label><button className="primary-button compact" disabled={feedbackSaving} type="submit">{feedbackSaving ? '저장 중...' : '피드백 저장'}</button></form></section></div> : <>

@@ -9,7 +9,7 @@ type Props = {
   opDays: OpDay[]
   today: string
   attendances: Attendance[]
-  journals: Array<{ op_day_id: string | null }>
+  journals: Array<{ op_day_id: string | null; journal_date: string }>
   onOpenSession: (opDayId: string) => void
   onOpenJournal: (opDayId: string) => void
 }
@@ -22,7 +22,12 @@ export default function CalendarScreen({ opDays, today, attendances, journals, o
   const [tasksError, setTasksError] = useState('')
 
   const attendedDayIds = useMemo(() => new Set(attendances.flatMap((a) => a.op_day_id ? [a.op_day_id] : [])), [attendances])
-  const journalDayIds = useMemo(() => new Set(journals.flatMap((j) => j.op_day_id ? [j.op_day_id] : [])), [journals])
+  // PDF 일지는 op_day_id 없이 제출 날짜(journal_date)로만 저장되므로 날짜로도 일정을 찾습니다.
+  const journalDayIds = useMemo(() => {
+    const dates = new Set(journals.map((j) => j.journal_date))
+    const linkedIds = new Set(journals.map((j) => j.op_day_id))
+    return new Set(opDays.filter((d) => dates.has(d.date) || linkedIds.has(d.id)).map((d) => d.id))
+  }, [journals, opDays])
   const selected = opDays.find((d) => d.id === selectedId) ?? null
   const attendance = attendances.find((a) => a.op_day_id === selectedId) ?? null
 
