@@ -1,10 +1,10 @@
 // 최종보고서 아카이브 화면
-// 위: 우리 팀의 올해 최종보고서 올리기·교체·삭제
+// 위: 우리 팀의 최종보고서 올리기(여러 편 가능)·수정·삭제
 // 아래: 모든 팀의 최종보고서를 연도별로 모아 보기·검색·열기
 // 교사 화면에서는 team 없이 사용합니다: 올리기 카드 대신 모든 보고서에 삭제 버튼이 나옵니다.
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
-  checkPdf, currentReportYear, deleteFinalReport, fetchFinalReports, finalReportError, FINAL_REPORT_MAX_MB,
+  checkPdf, deleteFinalReport, fetchFinalReports, finalReportError, FINAL_REPORT_MAX_MB,
   openFinalReportPdf, saveFinalReport, type FinalReport,
 } from '../finalReportApi'
 import { formatDateTime } from '../time'
@@ -21,9 +21,9 @@ export default function ArchiveScreen({ team }: Props) {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   // 저장·삭제 완료 안내는 카드가 새로 그려져도 남도록 여기서 보관합니다.
   const [notice, setNotice] = useState('')
+  const [adding, setAdding] = useState(false)
 
-  const year = currentReportYear()
-  const mine = reports.find((r) => r.team_id === teamId && r.report_year === year) ?? null
+  const mine = reports.filter((r) => r.team_id === teamId)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -38,6 +38,15 @@ export default function ArchiveScreen({ team }: Props) {
   }, [])
 
   useEffect(() => { void load() }, [load])
+
+  // 저장·삭제 뒤에는 로딩 화면 없이 목록만 바꿔서, 다른 보고서에 입력하던 내용이 사라지지 않게 합니다.
+  const refresh = useCallback(async () => {
+    try {
+      setReports(await fetchFinalReports())
+    } catch (err) {
+      setLoadError(finalReportError(err))
+    }
+  }, [])
 
   async function open(report: FinalReport) {
     setOpenError('')
@@ -93,7 +102,21 @@ export default function ArchiveScreen({ team }: Props) {
         </div>
       ) : (
         <>
-          {team && <MyReportCard key={mine?.id ?? 'new'} teamId={team.id} teamName={team.name} year={year} report={mine} notice={notice} setNotice={setNotice} onChanged={load} onOpen={open} />}
+          {team && (
+            <article className="archive-mine">
+              <div className="archive-mine-head">
+                <h2>{team.name} 팀의 최종보고서</h2>
+                <span className={`archive-status ${mine.length > 0 ? 'is-done' : ''}`}>{mine.length > 0 ? `${mine.length}편 제출` : '아직 제출 전'}</span>
+              </div>
+              {notice && <p className="team-inline-note archive-saved" role="status">{notice}</p>}
+              {mine.map((report) => <MyReport key={`${report.id} ${report.updated_at}`} teamId={team.id} report={report} setNotice={setNotice} onChanged={refresh} onOpen={open} />)}
+              {adding || mine.length === 0 ? (
+                <MyReport key="new" teamId={team.id} report={null} setNotice={setNotice} onChanged={async () => { await refresh(); setAdding(false) }} onOpen={open} onCancel={mine.length > 0 ? () => setAdding(false) : undefined} />
+              ) : (
+                <button type="button" className="primary-button archive-add" onClick={() => { setNotice(''); setAdding(true) }}>+ 보고서 더 올리기</button>
+              )}
+            </article>
+          )}
 
           <section className="archive-list" aria-labelledby="archive-list-title">
             <div className="archive-list-head">
@@ -141,16 +164,16 @@ export default function ArchiveScreen({ team }: Props) {
 
 type MyReportProps = {
   teamId: string
-  teamName: string
-  year: number
   report: FinalReport | null
-  notice: string
   setNotice: (message: string) => void
   onChanged: () => Promise<void>
   onOpen: (report: FinalReport) => Promise<void>
+  /** 새 보고서 입력을 그만둘 때 */
+  onCancel?: () => void
 }
 
-function MyReportCard({ teamId, teamName, year, report, notice, setNotice, onChanged, onOpen }: MyReportProps) {
+/** 우리 팀 보고서 한 편. report 가 없으면 새로 올리는 입력 칸입니다. */
+function MyReport({ teamId, report, setNotice, onChanged, onOpen, onCancel }: MyReportProps) {
   const [editing, setEditing] = useState(!report)
   const [title, setTitle] = useState(report?.title ?? '')
   const [summary, setSummary] = useState(report?.summary ?? '')
@@ -216,18 +239,12 @@ function MyReportCard({ teamId, teamName, year, report, notice, setNotice, onCha
   }
 
   return (
-    <article className="archive-mine">
-      <div className="archive-mine-head">
-        <h2>{teamName} 팀 · {year}년 최종보고서</h2>
-        <span className={`archive-status ${report ? 'is-done' : ''}`}>{report ? '제출됨' : '아직 제출 전'}</span>
-      </div>
-      {notice && <p className="team-inline-note archive-saved" role="status">{notice}</p>}
-
+    <div className="archive-mine-item">
       {report && !editing ? (
         <div className="archive-mine-view">
           <strong>{report.title}</strong>
           {report.summary && <p>{report.summary}</p>}
-          <small>{report.file_name} · 제출자 {report.submitter_student_number} {report.submitter_name} · {formatDateTime(report.updated_at)}</small>
+          <small>{report.report_year}년 · {report.file_name} · 제출자 {report.submitter_student_number} {report.submitter_name} · {formatDateTime(report.updated_at)}</small>
           {error && <p className="team-inline-error" role="alert">{error}</p>}
           {confirmDelete ? (
             <div className="archive-confirm" role="group" aria-label="삭제 확인">
@@ -247,36 +264,36 @@ function MyReportCard({ teamId, teamName, year, report, notice, setNotice, onCha
         <form className="archive-form" onSubmit={submit} noValidate>
           <label>
             보고서 제목
-            <input id="final-report-title" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 진자의 주기와 실 길이의 관계" disabled={saving} />
+            <input maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 진자의 주기와 실 길이의 관계" disabled={saving} />
           </label>
           <label>
             한 줄 요약 (선택)
-            <textarea id="final-report-summary" rows={2} maxLength={300} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="다른 팀이 아카이브에서 보고 어떤 탐구인지 알 수 있게 적어 주세요." disabled={saving} />
+            <textarea rows={2} maxLength={300} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="다른 팀이 아카이브에서 보고 어떤 탐구인지 알 수 있게 적어 주세요." disabled={saving} />
           </label>
           <div className="archive-form-row">
             <label>
               제출자 학번
-              <input id="final-report-student-number" autoComplete="off" value={studentNumber} onChange={(e) => setStudentNumber(e.target.value)} placeholder="예: 10101" disabled={saving} />
+              <input autoComplete="off" value={studentNumber} onChange={(e) => setStudentNumber(e.target.value)} placeholder="예: 10101" disabled={saving} />
             </label>
             <label>
               제출자 이름
-              <input id="final-report-submitter" autoComplete="name" value={submitterName} onChange={(e) => setSubmitterName(e.target.value)} placeholder="예: 홍길동" disabled={saving} />
+              <input autoComplete="name" value={submitterName} onChange={(e) => setSubmitterName(e.target.value)} placeholder="예: 홍길동" disabled={saving} />
             </label>
           </div>
           <label className="pdf-file-input">
             {report ? '새 PDF로 교체 (바꾸지 않으려면 비워 두세요)' : `최종보고서 PDF 선택 (PDF만, ${FINAL_REPORT_MAX_MB}MB 이하)`}
-            <input key={fileInputKey} id="final-report-file" type="file" accept="application/pdf,.pdf" onChange={pickFile} disabled={saving} />
+            <input key={fileInputKey} type="file" accept="application/pdf,.pdf" onChange={pickFile} disabled={saving} />
           </label>
           {file && <p className="team-inline-note">선택한 파일: <b>{file.name}</b> ({(file.size / 1024 / 1024).toFixed(1)}MB)</p>}
           {error && <p className="team-inline-error" role="alert">{error}</p>}
           <div className="archive-actions">
-            {report && <button type="button" className="outline-button" onClick={cancelEdit} disabled={saving}>취소</button>}
+            {(report || onCancel) && <button type="button" className="outline-button" onClick={report ? cancelEdit : onCancel} disabled={saving}>취소</button>}
             <button type="submit" className="primary-button" disabled={saving}>
               {saving ? '올리는 중...' : report ? '수정 내용 저장' : '아카이브에 올리기'} <span>→</span>
             </button>
           </div>
         </form>
       )}
-    </article>
+    </div>
   )
 }

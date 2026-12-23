@@ -2,7 +2,7 @@
 -- Supabase SQL Editor에서 전체를 실행하세요. 다시 실행해도 기존 보고서는 지워지지 않습니다.
 --
 -- 하는 일
---   1. final_reports 테이블: 팀별·연도별 최종보고서 1건 (제목, 한 줄 요약, PDF 경로, 제출자)
+--   1. final_reports 테이블: 팀별 최종보고서, 개수 제한 없음 (제목, 한 줄 요약, PDF 경로, 제출자)
 --   2. final-reports 저장소(비공개, PDF만, 30MB 이하)
 --   3. 권한
 --      - 읽기: 로그인한 모든 팀과 교사 (아카이브이므로 다른 팀 보고서도 열람 가능)
@@ -27,11 +27,13 @@ create table if not exists public.final_reports (
   submitter_name text not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint final_reports_one_per_team_year unique (team_id, report_year),
   constraint final_reports_title_not_blank check (length(btrim(title)) > 0),
   constraint final_reports_title_length check (length(title) <= 120),
   constraint final_reports_summary_length check (length(summary) <= 300)
 );
+
+-- 한 해에 한 편만 올릴 수 있던 이전 버전의 제한을 없앱니다.
+alter table public.final_reports drop constraint if exists final_reports_one_per_team_year;
 
 create index if not exists final_reports_year_time on public.final_reports(report_year desc, updated_at desc);
 
