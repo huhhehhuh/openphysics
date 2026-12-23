@@ -275,7 +275,7 @@ export default function TeamHome({ profile, onSignOut, onRequestPasswordReset }:
 
   return (
     <main className="app-shell home-shell">
-      <header className="topbar">{logo}<div className="topbar-actions"><span>{profile.display_name}</span><button onClick={() => void onRequestPasswordReset()} type="button">비밀번호 변경</button><button onClick={onSignOut} type="button">로그아웃</button></div></header>
+      <header className="topbar">{logo}<div className="topbar-actions"><button onClick={() => void onRequestPasswordReset()} type="button">비밀번호 변경</button><button onClick={onSignOut} type="button">로그아웃</button></div></header>
       <HomeScreen
         teamName={profile.display_name}
         today={koreaDate()}
