@@ -2,6 +2,7 @@ import { ChangeEvent, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import CalendarScreen from './team/screens/CalendarScreen'
 import FinishScreen from './team/screens/FinishScreen'
+import { LineIcon } from './team/HomeIcons'
 import HomeScreen from './team/screens/HomeScreen'
 import SessionScreen, { type TaskProgress } from './team/screens/SessionScreen'
 import TasksScreen from './team/screens/TasksScreen'
@@ -255,7 +256,7 @@ export default function TeamHome({ profile, onSignOut, onRequestPasswordReset }:
     if (target) selectAttendance(target)
   }
 
-  const logo = <button className="wordmark" onClick={() => { setError(''); setMode('home') }} type="button" aria-label="Open Physics 홈으로">Open Physics</button>
+  const logo = <button className="wordmark" onClick={() => { setError(''); setMode('home') }} type="button" aria-label="Open Physics 홈으로"><LineIcon name="atom" />Open Physics</button>
   const subHeader = <header className="topbar">{logo}<button onClick={() => window.history.back()} type="button">← 이전으로</button></header>
 
   if (mode === 'calendar') return <main className="app-shell team-shell">{subHeader}{error && <p className="error" role="alert">{error}</p>}<CalendarScreen opDays={opDays} today={koreaDate()} attendances={attendances} journals={journals} onOpenSession={openAttendanceForDay} onOpenJournal={openJournalForDay} /></main>
@@ -275,7 +276,7 @@ export default function TeamHome({ profile, onSignOut, onRequestPasswordReset }:
 
   return (
     <main className="app-shell home-shell">
-      <header className="topbar">{logo}<div className="topbar-actions"><button onClick={() => void onRequestPasswordReset()} type="button">비밀번호 변경</button><button onClick={onSignOut} type="button">로그아웃</button></div></header>
+      <header className="topbar">{logo}<div className="topbar-actions"><button onClick={() => void onRequestPasswordReset()} type="button"><LineIcon name="key" />비밀번호 변경</button><button onClick={onSignOut} type="button"><LineIcon name="logout" />로그아웃</button></div></header>
       <HomeScreen
         teamName={profile.display_name}
         today={koreaDate()}
