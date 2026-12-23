@@ -3,8 +3,8 @@
 --
 -- 하는 일
 --   1. gallery_records: 기록 한 건 (연도, 팀 이름, 제목, 설명)
---   2. gallery_media: 기록에 속한 사진·영상 파일 목록
---   3. gallery 저장소 (비공개, 사진 JPEG·영상 MP4/MOV/WebM, 파일당 50MB 이하)
+--   2. gallery_media: 기록에 속한 사진 파일과 유튜브 영상 목록 (영상은 유튜브 영상 ID만 저장)
+--   3. gallery 저장소 (비공개, 사진 JPEG, 파일당 10MB 이하)
 --   4. 권한
 --      - 보기: 로그인한 모든 팀과 교사
 --      - 올리기·수정·삭제: 팀은 자기 팀 기록만, 교사는 전체
@@ -34,7 +34,7 @@ create table if not exists public.gallery_media (
   id uuid primary key default gen_random_uuid(),
   record_id uuid not null references public.gallery_records(id) on delete cascade,
   kind text not null check (kind in ('photo', 'video')),
-  file_path text not null unique,
+  file_path text unique,
   thumb_path text,
   caption text not null default '' check (length(caption) <= 200),
   sort_order integer not null default 0,
@@ -42,6 +42,18 @@ create table if not exists public.gallery_media (
   -- 다른 기록의 파일을 가리키지 못하게 합니다.
   constraint gallery_media_file_in_record check (file_path like record_id::text || '/%'),
   constraint gallery_media_thumb_in_record check (thumb_path is null or thumb_path like record_id::text || '/%')
+);
+
+-- 영상 파일을 받던 이전 버전의 SQL을 이미 실행했어도 유튜브 방식으로 바뀌도록 합니다.
+alter table public.gallery_media
+  add column if not exists youtube_id text,
+  alter column file_path drop not null;
+
+alter table public.gallery_media drop constraint if exists gallery_media_source_valid;
+alter table public.gallery_media add constraint gallery_media_source_valid check (
+  (kind = 'photo' and file_path is not null and youtube_id is null)
+  or (kind = 'video' and file_path is null and thumb_path is null
+      and youtube_id is not null and youtube_id ~ '^[A-Za-z0-9_-]{11}$')
 );
 
 create index if not exists gallery_media_record_order on public.gallery_media(record_id, sort_order);
@@ -93,7 +105,7 @@ revoke all on public.gallery_records, public.gallery_media from public, anon, au
 grant select, delete on public.gallery_records, public.gallery_media to authenticated;
 grant insert (team_id, team_name, year, title, description) on public.gallery_records to authenticated;
 grant update (team_id, team_name, year, title, description) on public.gallery_records to authenticated;
-grant insert (record_id, kind, file_path, thumb_path, caption, sort_order) on public.gallery_media to authenticated;
+grant insert (record_id, kind, file_path, thumb_path, youtube_id, caption, sort_order) on public.gallery_media to authenticated;
 grant update (caption, sort_order) on public.gallery_media to authenticated;
 
 drop policy if exists gallery_records_read on public.gallery_records;
@@ -138,7 +150,7 @@ using (private.can_edit_gallery_record(record_id::text));
 
 -- 비공개 저장소: 파일은 '<기록 id>/<무작위 이름>' 경로에 저장합니다.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('gallery', 'gallery', false, 52428800, array['image/jpeg', 'video/mp4', 'video/quicktime', 'video/webm'])
+values ('gallery', 'gallery', false, 10485760, array['image/jpeg'])
 on conflict (id) do update
 set public = false,
     file_size_limit = excluded.file_size_limit,
