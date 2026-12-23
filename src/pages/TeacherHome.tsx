@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import type { Profile } from '../types'
+import { closeExpiredAttendance } from './team/teamApi'
 import ArchiveScreen from './team/screens/ArchiveScreen'
 import GalleryScreen from './team/screens/GalleryScreen'
 import './team/team.css'
@@ -74,6 +75,7 @@ export default function TeacherHome({ profile, onSignOut, onRequestPasswordReset
     if (!supabase) return
     setLoading(true)
     setError('')
+    await closeExpiredAttendance()
     const [opDaysResult, attendanceResult, journalsResult, teamsResult, tasksResult, taskCompletionsResult] = await Promise.all([
       supabase.from('op_days').select('id, date, title').order('date'),
       supabase.from('attendance').select('id, team_id, op_day_id, started_at, ended_at, end_reason').order('started_at', { ascending: false }),

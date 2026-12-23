@@ -23,6 +23,7 @@
 - 팀 계정은 자기 팀의 `attendance`, `journals`, `task_completions`, `journal_feedback`만 조회할 수 있습니다. 과제 완료와 일지 작성은 자기 팀 것만 가능합니다.
 - 교사는 전체 팀 기록을 조회하고 `op_days`, `tasks`, `journal_feedback`을 관리합니다. 일정 삭제 시 연결된 과제·출석·일지도 외래키 설정에 따라 함께 삭제될 수 있습니다.
 - 출석 시작·종료는 테이블 직접 수정이 아니라 `supabase.rpc('start_attendance', { p_op_day_id })`, `supabase.rpc('finish_attendance', { p_op_day_id, p_reason })`를 사용합니다. 시작은 서울 날짜가 일정 날짜와 같을 때만 됩니다. 종료 사유는 필수입니다. 시간은 서버에서 기록한 `timestamptz`이며 화면에는 한국 시간으로 표시합니다.
+- 밤 10시(한국 시간)가 지난 출석은 `close_expired_attendance()`가 그날 22:00, 사유 `10시 이후`로 종료합니다. Supabase Cron이 매일 실행하고, 10시 이후에는 새 출석을 시작할 수 없습니다. (`docs/sql/attendance_auto_close.sql`)
 - 팀당 동시에 한 명만 로그인하도록 제한하는 기능은 아직 없습니다. 한 팀 계정을 여러 기기에서 쓰면 동시에 접속할 수 있습니다.
 - PDF 다운로드는 일지 데이터를 이용해 앱에서 생성할 예정이며, PDF 파일을 저장하는 DB 컬럼은 없습니다.
 

@@ -6,7 +6,7 @@ import SessionScreen, { type TaskProgress } from './team/screens/SessionScreen'
 import TasksScreen from './team/screens/TasksScreen'
 import ArchiveScreen from './team/screens/ArchiveScreen'
 import GalleryScreen from './team/screens/GalleryScreen'
-import { fetchCompletedTaskIds, fetchTasks, startAutonomousAttendance, type Attendance, type OpDay as TeamOpDay } from './team/teamApi'
+import { attendanceCutoff, closeExpiredAttendance, fetchCompletedTaskIds, fetchTasks, fetchTeamAttendance, friendlyError, startAutonomousAttendance, type Attendance, type OpDay as TeamOpDay } from './team/teamApi'
 import './team/team.css'
 import type { Profile } from '../types'
 
@@ -63,6 +63,7 @@ export default function TeamHome({ profile, onSignOut, onRequestPasswordReset }:
   async function loadTeamData() {
     if (!supabase || !teamId) return
     setLoading(true)
+    await closeExpiredAttendance()
     const [daysResult, journalsResult, attendanceResult] = await Promise.all([
       supabase.from('op_days').select('id, date, title, starts_at, ends_at').order('date'),
       supabase.from('journals').select('id, op_day_id, journal_date, updated_at, file_path, file_name, submitter_student_number, submitter_name').eq('team_id', teamId).order('journal_date', { ascending: false }),
@@ -132,6 +133,26 @@ export default function TeamHome({ profile, onSignOut, onRequestPasswordReset }:
   const currentJournal = journals.find((journal) => journal.journal_date === koreaDate()) ?? null
   const todayJournal = journals.find((journal) => journal.journal_date === koreaDate()) ?? null
 
+  // 화면을 켜 둔 채 밤 10시가 지나면 자동 종료된 기록을 불러옵니다.
+  const activeId = activeAttendance?.id
+  const activeStartedAt = activeAttendance?.started_at
+  useEffect(() => {
+    if (!teamId || !activeId || !activeStartedAt) return
+    let cancelled = false
+    const cutoff = attendanceCutoff(activeStartedAt)
+    const timer = window.setInterval(async () => {
+      if (Date.now() < cutoff) return
+      try {
+        await closeExpiredAttendance()
+        const next = await fetchTeamAttendance(teamId)
+        if (cancelled || next.some((item) => item.id === activeId && item.ended_at === null)) return
+        setAttendances(next)
+        setMode((current) => current === 'tasks' || current === 'finish' ? 'session' : current)
+      } catch { /* 다음 확인 때 다시 시도합니다. */ }
+    }, 10_000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [activeId, activeStartedAt, teamId])
+
   const progressAttendanceId = selectedAttendance?.id
   const progressDayId = selectedAttendance && selectedAttendance.ended_at === null ? selectedAttendance.op_day_id : null
   const showsTaskProgress = mode === 'session' || mode === 'finish'
@@ -183,7 +204,7 @@ export default function TeamHome({ profile, onSignOut, onRequestPasswordReset }:
       setAttendances((current) => [attendance, ...current])
       selectAttendance(attendance)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '출석을 시작하지 못했어요.')
+      setError(friendlyError(cause))
     }
   }
 
