@@ -1,5 +1,5 @@
--- [제안 · 아직 실행하지 않음] 최종보고서 아카이브용 DB 설정 초안 (팀 화면 담당 작성)
--- 저장소 담당자와 합의한 뒤 Supabase SQL Editor에서 한 번만 실행해 주세요.
+-- 최종보고서 아카이브용 DB 설정
+-- Supabase SQL Editor에서 전체를 실행하세요. 다시 실행해도 기존 보고서는 지워지지 않습니다.
 --
 -- 하는 일
 --   1. final_reports 테이블: 팀별·연도별 최종보고서 1건 (제목, 한 줄 요약, PDF 경로, 제출자)
@@ -14,7 +14,7 @@
 
 begin;
 
-create table public.final_reports (
+create table if not exists public.final_reports (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null references public.teams(id) on delete cascade,
   team_name text not null default '',
@@ -33,10 +33,10 @@ create table public.final_reports (
   constraint final_reports_summary_length check (length(summary) <= 300)
 );
 
-create index final_reports_year_time on public.final_reports(report_year desc, updated_at desc);
+create index if not exists final_reports_year_time on public.final_reports(report_year desc, updated_at desc);
 
 -- team_name 을 teams 표에서 채우고, 수정할 때 updated_at 을 갱신합니다.
-create function private.fill_final_report_fields()
+create or replace function private.fill_final_report_fields()
 returns trigger
 language plpgsql
 security definer
@@ -51,6 +51,7 @@ begin
 end;
 $$;
 
+drop trigger if exists final_reports_fill_fields on public.final_reports;
 create trigger final_reports_fill_fields
 before insert or update on public.final_reports
 for each row execute function private.fill_final_report_fields();
@@ -59,25 +60,31 @@ revoke all on function private.fill_final_report_fields() from public;
 
 alter table public.final_reports enable row level security;
 
+-- Supabase가 새 테이블에 자동으로 주는 넓은 권한을 거두고, 필요한 권한만 줍니다.
+revoke all on public.final_reports from public, anon, authenticated;
 grant select, delete on public.final_reports to authenticated;
 grant insert (team_id, report_year, title, summary, file_path, file_name, submitter_student_number, submitter_name)
   on public.final_reports to authenticated;
 grant update (title, summary, file_path, file_name, submitter_student_number, submitter_name)
   on public.final_reports to authenticated;
 
+drop policy if exists final_reports_read on public.final_reports;
 create policy final_reports_read on public.final_reports
 for select to authenticated
 using (true);
 
+drop policy if exists final_reports_team_insert on public.final_reports;
 create policy final_reports_team_insert on public.final_reports
 for insert to authenticated
 with check (team_id = (select private.current_team_id()));
 
+drop policy if exists final_reports_team_update on public.final_reports;
 create policy final_reports_team_update on public.final_reports
 for update to authenticated
 using (team_id = (select private.current_team_id()))
 with check (team_id = (select private.current_team_id()));
 
+drop policy if exists final_reports_delete on public.final_reports;
 create policy final_reports_delete on public.final_reports
 for delete to authenticated
 using (
@@ -93,6 +100,7 @@ set public = false,
     file_size_limit = 31457280,
     allowed_mime_types = array['application/pdf'];
 
+drop policy if exists final_reports_files_team_insert on storage.objects;
 create policy final_reports_files_team_insert on storage.objects
 for insert to authenticated
 with check (
@@ -100,10 +108,12 @@ with check (
   and (storage.foldername(name))[1] = (select private.current_team_id())::text
 );
 
+drop policy if exists final_reports_files_read on storage.objects;
 create policy final_reports_files_read on storage.objects
 for select to authenticated
 using (bucket_id = 'final-reports');
 
+drop policy if exists final_reports_files_delete on storage.objects;
 create policy final_reports_files_delete on storage.objects
 for delete to authenticated
 using (
@@ -115,3 +125,6 @@ using (
 );
 
 commit;
+
+-- 웹 API가 새 테이블을 바로 인식하도록 합니다.
+notify pgrst, 'reload schema';
