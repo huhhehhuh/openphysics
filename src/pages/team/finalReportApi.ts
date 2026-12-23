@@ -44,7 +44,7 @@ export function currentReportYear(): number {
 /** DB 오류를 학생이 이해할 수 있는 문장으로 바꿉니다. */
 export function finalReportError(error: unknown): string {
   const message = typeof error === 'object' && error && 'message' in error ? String((error as { message: unknown }).message) : String(error)
-  if (message.includes('duplicate key')) return '올해 최종보고서가 이미 있어요. 화면을 새로고침한 뒤 교체해 주세요.'
+  if (message.includes('duplicate key')) return '보고서를 여러 편 올리기 위한 DB 설정(docs/sql/final_reports_migration.sql)이 아직 적용되지 않았어요. 저장소 담당자에게 적용을 요청해 주세요.'
   if (message.includes('row-level security') || message.includes('permission denied')) return '이 작업을 할 권한이 없어요. 팀 계정으로 다시 로그인해 주세요.'
   if (/does not exist|Bucket not found|schema cache/i.test(message)) {
     return '최종보고서 아카이브용 DB 설정(docs/sql/final_reports_migration.sql)이 아직 적용되지 않았어요. 저장소 담당자에게 적용을 요청해 주세요.'
@@ -69,7 +69,7 @@ export async function fetchFinalReports(): Promise<FinalReport[]> {
 }
 
 /**
- * 우리 팀 올해 최종보고서 올리기·수정하기.
+ * 우리 팀 최종보고서 올리기·수정하기. existing 이 없으면 새 보고서로 추가합니다.
  * 순서: 새 PDF 업로드 → DB 저장 → (교체였다면) 예전 PDF 삭제.
  * DB 저장에 실패하면 방금 올린 PDF를 지워서 저장소에 쓰레기 파일이 남지 않게 합니다.
  */
@@ -120,4 +120,22 @@ export async function openFinalReportPdf(report: FinalReport): Promise<void> {
   const { data, error } = await db().storage.from(FINAL_REPORT_BUCKET).createSignedUrl(report.file_path, 60 * 30)
   if (error || !data?.signedUrl) throw error ?? new Error('PDF를 열지 못했어요.')
   window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
+}
+
+// ---------- 추천 ----------
+
+export type Recommendation = { total: number; mine: boolean }
+
+/** 보고서별 추천 수. 추천용 DB 설정(docs/sql/final_report_recommendations.sql)이 없으면 null 이고, 화면은 추천 없이 동작합니다. */
+export async function fetchRecommendations(): Promise<Record<string, Recommendation> | null> {
+  const { data, error } = await db().rpc('final_report_recommendation_counts')
+  if (error) return null
+  return Object.fromEntries((data as (Recommendation & { report_id: string })[]).map((row) => [row.report_id, { total: row.total, mine: row.mine }]))
+}
+
+export async function setRecommended(reportId: string, recommended: boolean): Promise<void> {
+  const table = db().from('final_report_recommendations')
+  const { error } = recommended ? await table.insert({ report_id: reportId }) : await table.delete().eq('report_id', reportId)
+  // 다른 기기에서 이미 추천했다면 원하던 상태이므로 오류로 보지 않습니다.
+  if (error && error.code !== '23505') throw error
 }

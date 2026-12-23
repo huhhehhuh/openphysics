@@ -39,6 +39,7 @@ export default function SessionScreen({ day, attendance, taskProgress, onOpenTas
             <strong>{formatHoursMinutes(now - started)}</strong>
             <span>진행중</span>
             <small>{formatTime(attendance.started_at)} 시작 · {formatDuration(now - started)}</small>
+            <small>밤 10시가 되면 자동으로 종료돼요.</small>
           </>
         ) : (
           <>

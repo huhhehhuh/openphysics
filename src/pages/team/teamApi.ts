@@ -46,6 +46,7 @@ function db() {
 export function friendlyError(error: unknown): string {
   const message = typeof error === 'object' && error && 'message' in error ? String((error as { message: unknown }).message) : String(error)
   if (message.includes('scheduled day')) return '출석은 일정 당일(한국 시간)에만 시작할 수 있어요.'
+  if (message.includes('closed after 10 PM')) return '밤 10시 이후에는 출석을 시작할 수 없어요.'
   if (message.includes('End reason is required')) return '종료 사유를 입력해 주세요.'
   if (message.includes('Active attendance not found')) return '진행 중인 출석이 없어요. 화면을 새로고침해 주세요.'
   if (message.includes('Team account required')) return '팀 계정으로 로그인해야 사용할 수 있어요.'
@@ -68,7 +69,7 @@ export async function fetchOpDays(): Promise<OpDay[]> {
 
 /** 우리 팀의 모든 출석 기록 (달력 표시용, 팀당 일정마다 최대 1건) */
 export async function fetchTeamAttendance(teamId: string): Promise<Attendance[]> {
-  const { data, error } = await db().from('attendance').select('id, team_id, op_day_id, started_at, ended_at, end_reason').eq('team_id', teamId)
+  const { data, error } = await db().from('attendance').select('id, team_id, op_day_id, started_at, ended_at, end_reason').eq('team_id', teamId).order('started_at', { ascending: false })
   if (error) throw error
   return data as Attendance[]
 }
@@ -95,6 +96,17 @@ export async function finishAttendanceById(attendanceId: string, reason: string)
   const { data, error } = await db().rpc('finish_attendance_by_id', { p_attendance_id: attendanceId, p_reason: reason })
   if (error) throw error
   return data as Attendance
+}
+
+/** 출석이 자동으로 종료되는 시각(ms): 시작한 날의 밤 10시(한국 시간) */
+export function attendanceCutoff(startedAt: string): number {
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(startedAt))
+  return new Date(`${date}T22:00:00+09:00`).getTime()
+}
+
+/** 밤 10시가 지난 출석을 서버에서 종료합니다. 실패해도 출석 화면은 볼 수 있어야 하므로 오류는 넘깁니다. */
+export async function closeExpiredAttendance(): Promise<void> {
+  await db().rpc('close_expired_attendance')
 }
 
 // ---------- 과제 ----------
