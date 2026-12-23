@@ -148,7 +148,7 @@
 .team-detail-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .4rem; }
 .team-detail-actions .outline-button { margin-top: 0; }
 
-/* ---------- 최종보고서 아카이브 (팀 화면 전용) ---------- */
+/* ---------- 최종보고서 아카이브 (팀·교사 화면 공용) ---------- */
 .archive-entry { display: flex; justify-content: space-between; align-items: center; gap: 1rem; width: 100%; margin-top: 1.25rem; padding: 1.25rem 1.5rem; text-align: left; border: 1px solid #c9dbb8; border-radius: 1rem; background: #e3eed8; color: #18392b; cursor: pointer; }
 .archive-entry:hover { background: #d8e8c8; }
 .archive-entry span { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
@@ -194,7 +194,8 @@
 .archive-year ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
 .archive-year li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1.15rem; border: 1px solid #dce4dc; border-radius: .8rem; background: #fbfcf9; }
 .archive-year li.is-mine { border-color: #b7caad; background: #f1f6ec; }
-.archive-year li .outline-button { margin-top: 0; flex: none; }
+.archive-item-actions { display: flex; flex: none; gap: .5rem; }
+.archive-item-actions .outline-button, .archive-item-actions .danger-button { margin: 0; }
 .archive-item-main { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
 .archive-item-main strong { font-size: 1.02rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .archive-item-main p { margin: 0; color: #45544b; font-size: .9rem; line-height: 1.55; overflow-wrap: anywhere; }
